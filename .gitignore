@@ -1,0 +1,22 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Byte-compiled / optimized files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# macOS metadata (if you or teammates use a Mac)
+.DS_Store
+
+# Editor settings (optional, but keeps repos clean)
+.vscode/
+.idea/
