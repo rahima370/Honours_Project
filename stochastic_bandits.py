@@ -15,9 +15,9 @@ import matplotlib.pyplot as plt
 # true_means = np.array([0.50, 0.45, 0.40, 0.35, 0.30])
 true_means = np.array([0.90, 0.15, 0.80, 0.01, 0.50])
 # number of rounds
-number_rounds = 5000
+number_rounds = 50000
 # number of times an entire experiment will be repeated
-repetitions = 500 
+repetitions = 20
 # The numbers represent different choices of the exploration length m for ETC
 etc_m_value = [50, 100, 250, 500, 1000]
 # This controls the random number generator. It makes the random sequence reproducible.
@@ -255,7 +255,7 @@ def horizon_dependent_m(n, k):
 
 def compare_horizons():
     """Experiment 3: mean final regret as the horizon grows.
-    ETC with fixed m=50 is compared with ETC using a heuristic, growing m,
+    ETC with fixed m=500 is compared with ETC using a heuristic, growing m,
     plus the original horizon-aware UCB. We recompute UCB's bonus for each n.
     The expected regret logarithmic upper bound is instance-dependent.
     """
@@ -263,7 +263,7 @@ def compare_horizons():
     rows = []
     k = len(true_means)
     for index, n in enumerate(horizons):
-        budgets = sorted(set([50, horizon_dependent_m(n, k)]))
+        budgets = sorted(set([500, horizon_dependent_m(n, k)]))
         budgets = [m for m in budgets if m * k <= n]
         rng = np.random.default_rng(seed + 2000 + index)
         _, finals, fractions = batch_experiments(
@@ -272,7 +272,7 @@ def compare_horizons():
         for algo, data in finals.items():
             summary = summarize_final(algo, data, fractions[algo], true_means)
             rows.append({'horizon': n, 'etc_m': int(algo.split('=')[1][:-1]) if algo.startswith('ETC') else '',
-                         'exploration_rule': ('fixed m=50' if algo == 'ETC (m=50)' else
+                         'exploration_rule': ('fixed m=500' if algo == 'ETC (m=500)' else
                                               'horizon-dependent m' if algo.startswith('ETC') else 'UCB'),
                          **summary, 'mean_regret_div_log_n': summary['mean_final_regret']/np.log(n)})
             print(f'  n={n:5d} {algo:15} regret={summary["mean_final_regret"]:9.2f}')
@@ -280,7 +280,7 @@ def compare_horizons():
 
     fig, ax = plt.subplots(figsize=(10, 6))
     for label, match in [
-        ('ETC (m=50)', lambda r: r['algorithm'] == 'ETC (m=50)'),
+        ('ETC (m=500)', lambda r: r['algorithm'] == 'ETC (m=500)'),
         ('ETC (horizon-dependent m)', lambda r: r['exploration_rule'] == 'horizon-dependent m'),
         ('UCB', lambda r: r['algorithm'] == 'UCB'),
     ]:
@@ -356,7 +356,7 @@ def main():
         plt.plot(np.arange(1, number_rounds + 1), curve, label=name, linewidth=1.7)
     plt.xlabel('Round t')
     plt.ylabel('Mean cumulative pseudo-regret')
-    plt.title('Gaussian bandit: ETC exploration budgets vs UCB (500 repetitions)')
+    plt.title('Gaussian bandit: ETC exploration budgets vs UCB (20 repetitions)')
     plt.grid(True, alpha=.25)
     plt.legend()
     plt.tight_layout()
@@ -369,7 +369,7 @@ def main():
     errors = [np.std(finals[name], ddof=1)/np.sqrt(repetitions) for name in names]
     plt.bar(names, values, yerr=1.96 * np.asarray(errors), capsize=4)
     plt.ylabel('Mean final pseudo-regret (95% normal-approx. CI)')
-    plt.title('Regret at n=5000')
+    plt.title('Regret at n=50000')
     plt.xticks(rotation=20)
     plt.tight_layout()
     plt.savefig(OUTPUT_DIRECTORY / 'gaussian_final_regret.png', dpi=170)
