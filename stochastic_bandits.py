@@ -29,7 +29,7 @@ gap_scenarios = {
     'difficult': np.array([0.90, 0.15, 0.89, 0.01, 0.50]),
 }
 # Time horizons experiment
-horizons = [1000, 2500, 5000, 10000, 20000]
+horizons = [1000, 2500, 5000, 10000, 20000, 50000]
 
 OUTPUT_DIRECTORY = Path(__file__).resolve().parent
 
@@ -287,10 +287,9 @@ def compare_horizons():
         points = sorted([r for r in rows if match(r)], key=lambda r: r['horizon'])
         if not points:
             continue
-        ax.errorbar([r['horizon'] for r in points],
-                    [r['mean_final_regret'] for r in points],
-                    yerr=[1.96*r['standard_error'] for r in points],
-                    marker='o', capsize=3, label=label)
+        ax.plot([r['horizon'] for r in points],
+            [r['mean_final_regret'] for r in points],
+            label=label, linewidth=2)
     ax.set_xlabel('Time horizon n')
     ax.set_ylabel('Mean final cumulative pseudo-regret')
     ax.set_title(f'Experiment 3: increasing horizon ({repetitions} repetitions)')
@@ -305,14 +304,17 @@ def compare_horizons():
     # logarithmic expected regret on this fixed-gap instance.
     ucb = sorted([r for r in rows if r['algorithm'] == 'UCB'], key=lambda r: r['horizon'])
     fig, ax = plt.subplots(figsize=(8, 5))
-    ax.errorbar([np.log(r['horizon']) for r in ucb],
+    ax.plot([np.log(r['horizon']) for r in ucb],
+        [r['mean_final_regret'] for r in ucb],
+        label='UCB', linewidth=2)
+    '''ax.errorbar([np.log(r['horizon']) for r in ucb],
                 [r['mean_final_regret'] for r in ucb],
                 yerr=[1.96*r['standard_error'] for r in ucb],
                 marker='o', capsize=3, label='UCB')
     for r in ucb:
         ax.annotate(f"n={r['horizon']}",
                     (np.log(r['horizon']), r['mean_final_regret']),
-                    xytext=(4, 6), textcoords='offset points', fontsize=8)
+                    xytext=(4, 6), textcoords='offset points', fontsize=8)'''
     ax.set_xlabel('Natural logarithm of horizon: log(n)')
     ax.set_ylabel('Mean final cumulative pseudo-regret')
     ax.set_title('UCB regret versus log(n) (fixed Gaussian instance)')
