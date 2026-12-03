@@ -10,17 +10,17 @@ import csv
 matplotlib.use('Agg')  
 import matplotlib.pyplot as plt
 
-
-# true mean reward for each arm original
-# true_means = np.array([0.50, 0.45, 0.40, 0.35, 0.30])
+# Baseline environment: five fixed unknown-to-the-policy means. Arm 0 is optimal.
+# True mean reward for each arm 
 true_means = np.array([0.90, 0.15, 0.80, 0.01, 0.50])
-# number of rounds
+# Number of decision rounds (time horizon n)
 number_rounds = 50000
-# number of times an entire experiment will be repeated
+# Number of independent Monte Carlo repetitions per experiment.
 repetitions = 20
-# The numbers represent different choices of the exploration length m for ETC
+# Different choices of the exploration length m per arm for ETC.
+# Each budget m is the number of initial pulls per arm, so exploration lasts k*m rounds.
 etc_m_value = [50, 100, 250, 500, 1000]
-# This controls the random number generator. It makes the random sequence reproducible.
+# This seed makes the random reward generation reproducible.
 seed = 42 
 # Reward gaps experiment
 gap_scenarios = {
@@ -35,59 +35,76 @@ OUTPUT_DIRECTORY = Path(__file__).resolve().parent
 
 # ETC implementation
 def run_etc(means, n, m, random_number_generator):
+    # Convert means to a floating-point array and determine the number of arms k.
     means = np.asarray(means,dtype=float)
     k = len(means)
+    # Reject budgets that cannot complete the prescribed exploration within n rounds.
     if not (1 <= m and k * m <= n):
             raise ValueError('ETC requires 1 <= m and k*m <= n')
+    # Maintain observed reward sums and pull counts for each arm.
     sums = np.zeros(k,dtype=float)
     counts = np.zeros(k, dtype=int)
+    # Store the cumulative pseudo-regret after every round.
     cumulative_regret = np.zeros(n,dtype=float)
     regret = 0.0
+    # The true optimal mean is used for evaluation only, not for choosing an arm.
     max_mean = float(np.max(means))
+    # No arm has been selected for permanent exploitation yet.
     committed_arm = None
 
     for i in range(n):
         # Exploration
         if i < m * k:
+            # Cycle through all k arms so each is sampled exactly m times.
             arm = i % k
         else:
             # Commitment
             if committed_arm is None:
+                 # Choose the arm with the largest empirical mean once, then keep it for all remaining rounds.
                 committed_arm = int(np.argmax(sums/counts))
             arm = committed_arm
 
         # Reward for each selected arm
+        # Draw one observed reward from N(μ_arm, 1). Unit variance gives 1-subgaussian noise.
         reward = random_number_generator.normal(loc=means[arm],scale=1.0)
         sums[arm] += reward
         counts[arm] += 1
 
         # The pseudo-regret uses expected means
+        # Add the selected arm gap Δ_i = μ* - μ_i, not the noisy realized reward loss.
         regret += max_mean - means[arm]
         cumulative_regret[i] = regret
 
+    # Return the entire path of cumulative pseudo-regret.
     return cumulative_regret
 
 #---------------------------------------------------------------------------------------------------------------
 
 # UCB implementation
 def select_arm(pull_counts, empirical_means, n):
+    # Determine k from the current pull-count array.
     n_arms = len(pull_counts)
     
     # UCB requires that each arm is pulled at least once before calculating the UCB scores. 
     # This showcases the optimism in the face of uncertainty principle.
     for i in range(n_arms):
+        # Unobserved arms are selected first to avoid division by zero in the UCB index.
         if pull_counts[i] == 0:
             return i
 
     # Defining the confidence level
     delta = 1.0 / (n ** 2)
 
+    # With delta = 1/n^2, the bonus is sqrt(4*log(n)/T_i). It shrinks as arm i is sampled.
     exploration_bonus = np.sqrt((2.0 * np.log(1.0 / delta)) / pull_counts)
+    # Optimism: combine estimated reward with uncertainty to balance exploration and exploitation.
     ucb_scores = empirical_means + exploration_bonus
 
+    # Select the arm with the largest upper confidence index (first index on ties).
     return int(np.argmax(ucb_scores))
 
 def update_arm(pull_counts, empirical_means, chosen_arm, reward):
+    # Increment the number of observations of the chosen arm before updating its mean.
     pull_counts[chosen_arm] += 1
     num_times_pulled = pull_counts[chosen_arm]
     current_value = empirical_means[chosen_arm]
@@ -96,6 +113,7 @@ def update_arm(pull_counts, empirical_means, chosen_arm, reward):
     empirical_means[chosen_arm] = current_value + (reward - current_value) / num_times_pulled
 
 def run_ucb(true_means, n, random_number_generator=None):
+    # Use a reproducible generator when none is supplied by the caller.
     if random_number_generator is None:
         random_number_generator = np.random.default_rng(seed)
 
@@ -109,7 +127,9 @@ def run_ucb(true_means, n, random_number_generator=None):
     
     for t in range(n):
 
+        # Choose an arm using observed statistics only. n is the known horizon, not the current round.
         chosen_arm = select_arm(pull_counts, empirical_means, n)
+        # The simulator uses the hidden true mean to generate the selected arm reward.
         reward = random_number_generator.normal(loc=true_means[chosen_arm], scale=1.0)
         update_arm(pull_counts, empirical_means, chosen_arm, reward)
         
@@ -118,9 +138,11 @@ def run_ucb(true_means, n, random_number_generator=None):
 
         # for graphing purposes, this will show the cumulative regret at each time step
         regret_history[t] = cumulative_regret
-        
+
+    # Return final arm statistics and the cumulative pseudo-regret trajectory.
     return pull_counts, empirical_means, regret_history
 
+# The experiments below use this batched implementation rather than calling the single-run functions.
 def batch_experiments(means, n, repeat_count, exploration_lengths, rng):
     """Vectorized Monte Carlo; shared potential rewards ensure a fair, reproducible comparison.
        potential[r, t, a] is an independent N(mean[a],1) reward.
@@ -201,11 +223,11 @@ def summarize_final(name, data, arm_fractions, means):
     }
 
 def compare_scenarios():
-    """Experiment 2: how does the gap between the top two means change regret?
+    """REWARD GAPS EXPERIMENT: how does the gap between the top two means change regret?
     Same arms, horizon and ETC budgets as the baseline; only arm 2 changes.
     Each scenario generates its own seeded rewards.
     """
-    print('\nEXPERIMENT 2: REWARD GAPS')
+    print('\nREWARD GAPS EXPERIMENT')
     rows = []
     for scenario_index, (label, means) in enumerate(gap_scenarios.items()):
         # Separate RNG per case means experiments are reproducible even if reordered.
@@ -239,7 +261,7 @@ def compare_scenarios():
     ax.set_xticks(x, ['Easy (0.40)', 'Moderate (0.10)', 'Difficult (0.01)'])
     ax.set_ylabel('Mean final cumulative pseudo-regret')
     ax.set_xlabel('Gap between the two highest mean rewards')
-    ax.set_title(f'Experiment 2: reward-gap comparison (n={number_rounds}, {repetitions} repetitions)')
+    ax.set_title(f'Reward-gap comparison (n={number_rounds}, {repetitions} repetitions)')
     ax.legend(ncol=3)
     ax.grid(axis='y', alpha=0.25)
     fig.tight_layout()
@@ -254,12 +276,12 @@ def horizon_dependent_m(n, k):
     return max(1, min(n//k, int(np.ceil((n/k) ** (2/3)))))
 
 def compare_horizons():
-    """Experiment 3: mean final regret as the horizon grows.
+    """TIME HORIZONS EXPERIMENT: mean final regret as the horizon grows.
     ETC with fixed m=500 is compared with ETC using a heuristic, growing m,
     plus the original horizon-aware UCB. We recompute UCB's bonus for each n.
     The expected regret logarithmic upper bound is instance-dependent.
     """
-    print('\nEXPERIMENT 3: TIME HORIZONS')
+    print('\nTIME HORIZONS EXPERIMENT')
     rows = []
     k = len(true_means)
     for index, n in enumerate(horizons):
@@ -292,7 +314,7 @@ def compare_horizons():
             label=label, linewidth=2)
     ax.set_xlabel('Time horizon n')
     ax.set_ylabel('Mean final cumulative pseudo-regret')
-    ax.set_title(f'Experiment 3: increasing horizon ({repetitions} repetitions)')
+    ax.set_title(f'Increasing horizon ({repetitions} repetitions)')
     ax.grid(alpha=0.25)
     ax.legend()
     fig.tight_layout()
@@ -333,7 +355,7 @@ def main():
     generator = np.random.default_rng(seed)
     curves, finals, arm_fractions = batch_experiments(means, number_rounds, repetitions, etc_m_value, generator)
 
-    print('\nEXPERIMENT 1: ETC EXPLORATION LENGTHS AND UCB COMPARISON')
+    print('\nETC EXPLORATION LENGTHS AND UCB COMPARISON EXPERIMENT')
     print('Hidden True Means:', means)
     print('Best arm index (0-based):', int(np.argmax(means)))
     print(f'Horizon={number_rounds}, repetitions={repetitions}, seed={seed}')
